@@ -1,5 +1,5 @@
 // Minimal service worker: network first, saved copy when offline.
-const CACHE = 'dawai-saathi-v5';
+const CACHE = 'dawai-saathi-v6';
 const SHELL = [
   '/',
   '/index.html',
@@ -15,6 +15,7 @@ const SHELL = [
   '/js/reminders.js',
   '/js/alerts.js',
   '/js/elder.js',
+  '/js/dashboard.js',
   '/js/app.js',
   '/js/config.js',
   '/js/install.js',

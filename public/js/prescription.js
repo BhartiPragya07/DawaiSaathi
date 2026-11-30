@@ -4,6 +4,12 @@
 const Prescription = (() => {
   const TIMES = ['morning', 'afternoon', 'evening', 'night'];
   const FORMS = ['tablet', 'capsule', 'syrup', 'injection', 'drops', 'inhaler', 'cream', 'other'];
+  // Counted one by one per dose; for the rest (syrup, drops...) the count is optional.
+  const COUNTED = ['tablet', 'capsule', 'injection'];
+  const isCounted = (m) => COUNTED.includes(m.form);
+  const leftLabel = (m) => (isCounted(m)
+    ? L('left_' + m.form)
+    : `${L('left_' + m.form)} <span class="muted">(${L('optional')})</span>`);
   const FOODS = ['before', 'after', 'with', 'any'];
   const ICON = { morning: '🌅', afternoon: '☀️', evening: '🌇', night: '🌙' };
 
@@ -127,7 +133,7 @@ const Prescription = (() => {
       ${field(m, 'times', L('med_times'), timesPicker(m), true)}
       ${field(m, 'food', L('med_food'), foodPicker(m), true)}
       ${field(m, 'duration', L('med_duration'), durationPicker(m), true)}
-      ${field(m, 'left', L('med_left'), input(m, 'left', 'inputmode="numeric" maxlength="4" class="short"'))}
+      ${field(m, 'left', leftLabel(m), input(m, 'left', 'inputmode="numeric" maxlength="4" class="short"'))}
       ${field(m, 'notes', `${L('med_notes')} <span class="muted">(${L('optional')})</span>`, input(m, 'notes'))}
     </section>`;
   }
@@ -264,7 +270,7 @@ const Prescription = (() => {
         if (!/^\d{1,3}$/.test(d) || Number(d) < 1) err[k('duration')] = 'err_days';
       }
       const left = String(m.left).trim();
-      if (!left) err[k('left')] = 'err_required';
+      if (!left) { if (isCounted(m)) err[k('left')] = 'err_required'; }
       else if (!/^\d{1,4}$/.test(left)) err[k('left')] = 'err_number';
     });
     return err;
@@ -293,7 +299,7 @@ const Prescription = (() => {
         food: m.food,
         durType: m.durType,
         days: m.durType === 'days' ? Number(m.days) : null,
-        left: Number(m.left),
+        left: String(m.left).trim() === '' ? null : Number(m.left), // null: not counted (e.g. syrup)
         notes: m.notes.trim(),
         uncertain: m.uncertain.slice(),
       })),
@@ -396,6 +402,13 @@ const Prescription = (() => {
       m[f] = inp.value;
     }
     dirty = true;
+    if (f === 'form') {
+      // The "left" label and whether it is required depend on the form.
+      clearFlag(m, 'form');
+      if (!isCounted(m)) m.uncertain = m.uncertain.filter((x) => x !== 'left');
+      delete errors[`${m.id}.left`];
+      return render(`[id="f-${m.id}.form"]`);
+    }
     if (f === 'durType') {
       const wrap = el.querySelector(`[data-key="${m.id}.duration"] .dur-days`);
       if (wrap) wrap.hidden = inp.value !== 'days';

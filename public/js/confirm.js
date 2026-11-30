@@ -182,12 +182,17 @@ const Confirm = (() => {
     if (checkCount() || confirmed) return;
     stopReading();
     stopListening();
-    const live = { ...pending, status: 'live', confirmedAt: new Date().toISOString(), confirmedBy: via };
+    const previous = Store.get('confirmedSchedule');
+    const live = { ...pending, status: 'live', confirmedAt: Clock.now().toISOString(), confirmedBy: via };
     if (!Store.set('confirmedSchedule', live)) {
       setStatus(L('save_failed'));
       return;
     }
     Store.set('pendingSchedule', null);
+    // A change to a schedule that was already live is logged for the family.
+    if (previous && Array.isArray(previous.meds) && previous.meds.length) {
+      Alerts.add(setup, 'schedule_changed', { count: live.meds.length });
+    }
     confirmed = true;
     render();
     say(V('say_confirmed'));

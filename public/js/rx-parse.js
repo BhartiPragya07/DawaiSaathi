@@ -145,7 +145,7 @@ const RxParse = (() => {
       if (withUnit) {
         const unit = withUnit[2].toLowerCase();
         const n = normCount(withUnit[1]);
-        med.dose = /^ml$|puff|drop/.test(unit) ? `${n} ${unit.replace(/s$/, '')}` : n;
+        med.dose = /^ml$|puff|drop/.test(unit) ? `${n} ${unit}` : n;
       } else if (beforeTime) {
         med.dose = normCount(beforeTime[1]);
       } else {
@@ -153,6 +153,16 @@ const RxParse = (() => {
         unc.add('dose');
       }
     }
+
+    // Syrups and drops: "10 ml" is the amount per dose, not a strength.
+    if (['syrup', 'drops'].includes(med.form) && /ml$/.test(med.strength) && unc.has('dose')) {
+      med.dose = med.strength;
+      med.strength = '';
+      unc.delete('dose');
+      unc.delete('strength');
+    }
+    // Only tablets, capsules and injections are counted one by one; for the rest the count is optional.
+    if (!['tablet', 'capsule', 'injection'].includes(med.form)) unc.delete('left');
 
     med.uncertain = [...unc];
     return med;

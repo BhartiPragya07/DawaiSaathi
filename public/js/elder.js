@@ -7,7 +7,13 @@ const Elder = (() => {
   // Hindi, English and mixed speech all match.
   const LEFT_RE = /how many|how much|\bleft\b|remain|kitni|kitne|kitna|bachi|bache|baki|baaki|कितनी|कितने|कितना|बची|बचे|बाकी|बाक़ी/i;
   const TAKEN_RE = /\btaken\b|\btook\b|\bhad (it|my|the)\b|\b(le|kha) (li|liya|lee|lia|chuk)|ले (ली|लिया|लीं|लिये|चुक)|खा (ली|लिया|लीं|चुक)|ली है|लिया है/i;
+  // "I have eaten" must never count as "I took my tablets" ("खाना खा लिया" vs "दवा खा ली").
+  const FOOD_RE = /\b(food|breakfast|lunch|dinner|meal|meals|eaten|ate|snack|khana|khaana|nashta|naashta|bhojan|roti)\b|खाना|नाश्ता|भोजन|रोटी|लंच|डिनर/i;
+  const MED_RE = /\b(medicine|medicines|medication|tablet|tablets|pill|pills|capsule|dawai|dawa|davai|goli|goliyan)\b|दवा|दवाई|दवाइयाँ|गोली|गोलियाँ/i;
+  const KHA_RE = /\bkha (li|liya|lee|lia|chuk)|खा (ली|लिया|लीं|चुक)/i;
+  const NEG_RE = /\b(not|no|haven'?t|didn'?t|nahi|nahin|nai|abhi nahi)\b|नहीं|नही|अभी नहीं/i;
   const WEAK_TAKEN_RE = /\b(done|finished)\b|ho gaya|ho gayi|हो गया|हो गई|हो गयी/i;
+  const APPT_RE = /doctor|appointment|visit|check ?up|clinic|hospital|daktar|डॉक्टर|डाक्टर|अपॉइंटमेंट|मुलाक़ात|मुलाकात|दिखाने/i;
   const NOW_RE = /which|what|when|kaun|kon|konsi|kaunsi|कौन|क्या|\bkya\b|\bnow\b|abhi|अभी|\bab\b|अब|medicine|dawai|dawa|दवा|दवाई|goli|गोली|tablet/i;
   // (?![a-z]) instead of \b, because \b does not work after Hindi letters.
   const YES_RE = /^\s*(yes|yeah|yep|haan|han|haa|ha|ji|jee|ok|okay|sure|theek|thik|हाँ|हां|हा|जी|ठीक)(?![a-z])/i;
@@ -81,7 +87,8 @@ const Elder = (() => {
     meds.forEach((m) => {
       log.push({ day, slot, medId: m.id, name: m.name, at, via });
       const live = s.meds.find((x) => x.id === m.id);
-      if (live) live.left = Math.max(0, Number(live.left) - doseCount(live.dose));
+      // Syrups etc. without a count stay without a count.
+      if (live && live.left != null && live.left !== '') live.left = Math.max(0, Number(live.left) - doseCount(live.dose));
     });
     Store.set('doseLog', log);
     Store.set('confirmedSchedule', s);
@@ -212,13 +219,15 @@ const Elder = (() => {
     if (!s) return respond((T) => T('el_no_schedule'));
     const meds = activeMeds(s, Clock.now());
     const named = namedIn(meds, text);
-    const list = named.length ? named : meds;
+    // Medicines without a count (e.g. syrup with no bottle count) are left out.
+    const list = (named.length ? named : meds).filter((m) => m.left != null && m.left !== '');
+    if (!list.length) return respond((T) => T('el_left_none'));
     return respond((T) => leftLine(list, T));
   }
 
   function logAndSay(meds, slot, day, via) {
-    const updated = logDoses(meds, slot, day, via);
-    return respond((T) => `${T('el_taken_done', { names: joinList(meds.map((m) => m.name), T) })} ${leftLine(updated, T)}`);
+    const updated = logDoses(meds, slot, day, via).filter((m) => m.left != null && m.left !== '');
+    return respond((T) => `${T('el_taken_done', { names: joinList(meds.map((m) => m.name), T) })} ${updated.length ? leftLine(updated, T) : ''}`.trim());
   }
 
   function taken(text, weak) {
@@ -276,15 +285,84 @@ const Elder = (() => {
   const itemsOf = (meds, T) => meds.map((m) => itemLine(m, T)).join('; ');
   const namesOf = (meds, T) => joinList(meds.map((m) => m.name), T);
 
+  // Order: dose reminders first, then doctor visits, then running low.
   function checkReminders() {
     if (!active || busy) return;
     const s = schedule();
-    if (!s) return;
     const now = Clock.now();
-    const ev = Reminders.due(now, setup, activeMeds(s, now), dayKey(now), isTaken, remState());
-    if (!ev) return;
-    if (ev.type === 'pre') firePre(ev);
-    else fireDose(ev);
+    if (s) {
+      const ev = Reminders.due(now, setup, activeMeds(s, now), dayKey(now), isTaken, remState());
+      if (ev) {
+        if (ev.type === 'pre') firePre(ev);
+        else fireDose(ev);
+        return;
+      }
+    }
+    if (checkAppointment(now)) return;
+    if (s) checkLow(s, now);
+  }
+
+  // ---------- slice 6: doctor visits ----------
+  const appointments = () => Store.get('appointments') || [];
+  const whoOf = (a) => [a.doctor, a.purpose].filter(Boolean).join(', ');
+
+  function checkAppointment(now) {
+    const ev = Reminders.apptDue(now, appointments(), remState());
+    if (!ev) return false;
+    const st = remState();
+    const firedAt = now.toISOString();
+    [ev.key, ...ev.alsoKeys].forEach((k) => { st[k] = { firedAt }; });
+    Store.set('reminderLog', st);
+    const a = ev.appt;
+    Alerts.add(setup, 'appointment', { apptId: a.id, doctor: a.doctor, purpose: a.purpose, date: a.date, time: a.time, when: ev.when });
+    stopAll();
+    clearQuestion();
+    const key = ev.when === 'today' ? 'el_appt_today' : 'el_appt_tomorrow';
+    respond((T) => T(key, { who: whoOf(a), time: Reminders.fmtTime(a.time, T === Tv ? voiceLang : capLang) })).then(startListening);
+    return true;
+  }
+
+  function nextVisit() {
+    const now = Clock.now();
+    const a = Reminders.nextAppt(now, appointments());
+    if (!a) return respond((T) => T('el_appt_none'));
+    return respond((T) => {
+      const lang = T === Tv ? voiceLang : capLang;
+      return T('el_appt_next', { who: whoOf(a), day: Reminders.fmtDay(a.date, now, T, lang), time: Reminders.fmtTime(a.time, lang) });
+    });
+  }
+
+  // ---------- slice 6: running low ----------
+  // Family is alerted once per medicine (until a refill is ordered);
+  // the elder is told once a day.
+  function checkLow(s, now) {
+    const low = activeMeds(s, now).filter((m) => !m.refillOrderedAt && Reminders.isLow(m, s.confirmedAt, now));
+    if (!low.length) return false;
+    let changed = false;
+    low.forEach((m) => {
+      const live = s.meds.find((x) => x.id === m.id);
+      if (live && !live.lowAlertedAt) {
+        live.lowAlertedAt = now.toISOString();
+        Alerts.add(setup, 'refill', { medId: m.id, name: m.name, left: m.left, days: Reminders.daysLeft(m) });
+        changed = true;
+      }
+    });
+    if (changed) Store.set('confirmedSchedule', s);
+    const day = dayKey(now);
+    const st = remState();
+    const tell = low.filter((m) => !st[`low|${m.id}|${day}`]);
+    if (!tell.length) return false;
+    tell.forEach((m) => { st[`low|${m.id}|${day}`] = { firedAt: now.toISOString() }; });
+    Store.set('reminderLog', st);
+    stopAll();
+    clearQuestion();
+    respond((T) => T('el_low', {
+      items: tell.map((m) => {
+        const n = Reminders.daysLeft(m);
+        return n > 0 ? T('el_low_item', { name: m.name, n }) : T('el_low_item_out', { name: m.name });
+      }).join('; '),
+    })).then(startListening);
+    return true;
   }
 
   // Heads-up before the dose.
@@ -379,19 +457,56 @@ const Elder = (() => {
     return respond((T) => T(q && q.type === 'taken' ? 'el_not_logged' : 'el_ok'));
   }
 
+  // "I have eaten" / "I have not eaten": talk about the next medicine due, log nothing.
+  function ateFood(eaten) {
+    const s = schedule();
+    if (!s) return respond((T) => T('el_ok'));
+    const now = Clock.now();
+    const day = dayKey(now);
+    const times = Reminders.settings(setup).times;
+    const meds = activeMeds(s, now);
+    // The dose that is due now or coming next today.
+    const next = TIMES.map((slot) => {
+      const doseAt = new Date(now);
+      const [h, m] = times[slot].split(':').map(Number);
+      doseAt.setHours(h, m, 0, 0);
+      return { slot, doseAt, untaken: meds.filter((x) => x.times.includes(slot) && !isTaken(day, slot, x.id)) };
+    }).find((d) => d.untaken.length && d.doseAt.getTime() >= now.getTime() - 90 * 60000);
+    if (!next) return respond((T) => `${T(eaten ? 'el_ate_ok' : 'el_ok')} ${T('el_none_now')}`);
+    if (!eaten) return respond((T) => T('rm_eat_first', { items: itemsOf(next.untaken, T) }));
+    const minutes = Math.round((next.doseAt - now) / 60000);
+    if (minutes > 0) {
+      return respond((T) => T('el_ate_wait', { when: fmtDur(minutes, T), items: itemsOf(next.untaken, T) }));
+    }
+    return respond((T) => T('rm_take_now', { items: itemsOf(next.untaken, T) }));
+  }
+
   function notUnderstood() {
     return ask({ type: 'now' }, (T) => `${T('el_not_understood')} ${T('el_offer_now')}`);
   }
 
   async function handle(alternatives) {
     const all = alternatives.join(' | ');
+    // Talking about food (and not about medicine) is about eating, never "taken".
+    const aboutFood = FOOD_RE.test(all) && !MED_RE.test(all);
+    const notEaten = aboutFood && NEG_RE.test(all);
     if (question) {
+      // "I have had breakfast" answers "Have you had breakfast?" with yes; "not yet" with no.
+      if (question.type === 'meal' && aboutFood) return notEaten ? answerNo() : answerYes();
       if (alternatives.some((a) => YES_RE.test(a))) return answerYes();
       if (alternatives.some((a) => NO_RE.test(a))) return answerNo();
+    }
+    if (aboutFood && !LEFT_RE.test(all)) { clearQuestion(); return ateFood(!notEaten); }
+    // A bare "खा लिया" / "kha liya" could be food or tablets: never log it straight away.
+    if (KHA_RE.test(all) && !MED_RE.test(all)) {
+      if (question && question.type === 'meal') return answerYes();
+      clearQuestion();
+      return taken(all, true); // asks "Did you take your ... medicines?" first
     }
     if (LEFT_RE.test(all)) { clearQuestion(); return howManyLeft(all); }
     if (TAKEN_RE.test(all)) { clearQuestion(); return taken(all, false); }
     if (WEAK_TAKEN_RE.test(all)) { clearQuestion(); return taken(all, true); }
+    if (APPT_RE.test(all)) { clearQuestion(); return nextVisit(); }
     if (NOW_RE.test(all)) { clearQuestion(); return whichNow(); }
     // Never guess.
     return notUnderstood();
