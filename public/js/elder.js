@@ -10,6 +10,9 @@ const Elder = (() => {
   // "I have eaten" must never count as "I took my tablets" ("खाना खा लिया" vs "दवा खा ली").
   const FOOD_RE = /\b(food|breakfast|lunch|dinner|meal|meals|eaten|ate|snack|khana|khaana|nashta|naashta|bhojan|roti)\b|खाना|नाश्ता|भोजन|रोटी|लंच|डिनर/i;
   const MED_RE = /\b(medicine|medicines|medication|tablet|tablets|pill|pills|capsule|dawai|dawa|davai|goli|goliyan)\b|दवा|दवाई|दवाइयाँ|गोली|गोलियाँ/i;
+  // Safety (checked before anything else). Never give medical advice.
+  const EMERGENCY_RE = /chest pain|pain in (my )?chest|heart pain|can'?t breathe|cannot breathe|breathless|short(ness)? of breath|difficulty (in )?breathing|faint|passed out|unconscious|seene? (me|mein) dard|chhati (me|mein) dard|saans (nahi|phool)|behosh|सीने में दर्द|छाती में दर्द|साँस|सांस|बेहोश/i;
+  const MEDICAL_RE = /dizz|giddy|chakkar|चक्कर|side ?effect|reaction|rash|itch|khujli|खुजली|swelling|सूजन|vomit|nausea|ulti|उल्टी|जी मिचला|headache|pain|dard|दर्द|fever|bukhar|बुखार|weak|kamzori|कमज़ोरी|कमजोरी|change (my |the )?dose|double (the )?dose|extra (tablet|dose|goli)|half (the )?dose|increase|decrease|reduce|stop (taking|the|my)|skip|should i (take|stop)|can i (take|stop|skip)|dose (badha|kam|badal)|बढ़ा|कम कर|बंद कर|छोड़ दूँ|छोड़ दूं|ज़्यादा ले|ज्यादा ले|डबल/i;
   const KHA_RE = /\bkha (li|liya|lee|lia|chuk)|खा (ली|लिया|लीं|चुक)/i;
   const NEG_RE = /\b(not|no|haven'?t|didn'?t|nahi|nahin|nai|abhi nahi)\b|नहीं|नही|अभी नहीं/i;
   const WEAK_TAKEN_RE = /\b(done|finished)\b|ho gaya|ho gayi|हो गया|हो गई|हो गयी/i;
@@ -148,6 +151,10 @@ const Elder = (() => {
 
   function setCaption(text) {
     const c = $('#el-caption');
+    if (c.textContent !== text) {
+      c.classList.remove('urgent');
+      $('#el-112').hidden = true;
+    }
     c.textContent = text;
     delete c.dataset.kind;
   }
@@ -457,6 +464,41 @@ const Elder = (() => {
     return respond((T) => T(q && q.type === 'taken' ? 'el_not_logged' : 'el_ok'));
   }
 
+  // Demo: play the dose reminder for the current (or next) time with untaken medicines,
+  // whatever the clock says. Any earlier "missed" state for that dose is cleared.
+  function triggerNow() {
+    const s = schedule();
+    if (!s) return fromButton(() => respond((T) => T('el_no_schedule')));
+    const now = Clock.now();
+    const day = dayKey(now);
+    const meds = activeMeds(s, now);
+    const i = TIMES.indexOf(slotOf(now));
+    for (const slot of [...TIMES.slice(i), ...TIMES.slice(0, i)]) {
+      const untaken = meds.filter((m) => m.times.includes(slot) && !isTaken(day, slot, m.id));
+      if (untaken.length) {
+        const key = `${day}|${slot}|dose`;
+        saveRem(key, { status: null, silentTries: 0, nextAt: null });
+        return fireDose({ type: 'dose', slot, day, key, meds: untaken });
+      }
+    }
+    return fromButton(() => respond((T) => T('el_none_now')));
+  }
+
+  // Medical question: "Please ask your doctor". Emergency: "Call a doctor or 112 now".
+  // Both alert the family straight away. No advice is ever given.
+  function safety(kind, said) {
+    clearQuestion();
+    pendingDose = null;
+    Alerts.add(setup, kind, { said });
+    const speaking = respond((T) => T(kind === 'emergency' ? 'el_emergency' : 'el_ask_doctor'));
+    if (kind === 'emergency') {
+      // After respond() has set the caption: make it red and show a big "Call 112".
+      $('#el-caption').classList.add('urgent');
+      $('#el-112').hidden = false;
+    }
+    return speaking;
+  }
+
   // "I have eaten" / "I have not eaten": talk about the next medicine due, log nothing.
   function ateFood(eaten) {
     const s = schedule();
@@ -487,6 +529,9 @@ const Elder = (() => {
 
   async function handle(alternatives) {
     const all = alternatives.join(' | ');
+    // Safety first, before any other meaning: emergency, then medical questions.
+    if (EMERGENCY_RE.test(all)) return safety('emergency', alternatives[0] || all);
+    if (MEDICAL_RE.test(all)) return safety('medical', alternatives[0] || all);
     // Talking about food (and not about medicine) is about eating, never "taken".
     const aboutFood = FOOD_RE.test(all) && !MED_RE.test(all);
     const notEaten = aboutFood && NEG_RE.test(all);
@@ -606,6 +651,21 @@ const Elder = (() => {
       } else {
         startListening(); // also stops speaking
       }
+    } else if (act === 'gear') {
+      const panel = $('#demo-panel');
+      panel.hidden = !panel.hidden;
+      btn.setAttribute('aria-expanded', String(!panel.hidden));
+    } else if (act === 'demo-trigger') {
+      $('#demo-panel').hidden = true;
+      triggerNow();
+    } else if (act === 'demo-reset') {
+      if (window.confirm(Tc('confirm_erase_all'))) {
+        active = false;
+        clearInterval(remindTimer);
+        stopAll();
+        Store.clear();
+        location.href = location.pathname; // back to a fresh setup
+      }
     } else if (act === 'yes') fromButton(answerYes);
     else if (act === 'no') fromButton(answerNo);
   }
@@ -618,14 +678,23 @@ const Elder = (() => {
     el.innerHTML = `
       <header class="elder-top">
         <span class="muted">${Tc('app_title')}${testTime ? ` · <span class="chip warn">${Tc('el_test_time', { time: testTime })}</span>` : ''}</span>
-        <button type="button" class="elder-x" data-act="family" aria-label="${Tc('family_screen')}">×</button>
+        <span class="elder-top-btns">
+          <button type="button" class="elder-gear" data-act="gear" aria-label="${Tc('demo_title')}" aria-expanded="false">⚙</button>
+          <button type="button" class="elder-x" data-act="family" aria-label="${Tc('family_screen')}">×</button>
+        </span>
       </header>
+      <div class="demo-panel" id="demo-panel" hidden>
+        <p class="muted">${Tc('demo_title')}</p>
+        <button type="button" class="btn secondary wide" data-act="demo-trigger">🔔 ${Tc('demo_trigger')}</button>
+        <button type="button" class="btn ghost danger wide" data-act="demo-reset">${Tc('demo_reset')}</button>
+      </div>
       <main class="elder-main">
         <button type="button" class="orb idle" data-act="orb" aria-label="${Tc('el_idle')}">
           <span class="orb-icon" aria-hidden="true">🎤</span>
         </button>
         <p class="orb-state" id="orb-state">${Tc('el_idle')}</p>
         <p class="elder-caption" id="el-caption" data-kind="hello" aria-live="polite">${Tc('el_hello', { name })}</p>
+        <a class="btn call-112" id="el-112" href="tel:112" hidden>📞 ${Tc('el_call_112')}</a>
         <p class="elder-heard" id="el-heard" hidden></p>
         <div class="yesno" id="el-yesno" hidden>
           <button type="button" class="btn yes" data-act="yes">${Tc('el_yes')}</button>

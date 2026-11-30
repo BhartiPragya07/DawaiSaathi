@@ -225,10 +225,12 @@ const Dashboard = (() => {
         { doctor: a.doctor, time: Reminders.fmtTime(a.time, lang) });
     }
     if (a.type === 'schedule_changed') return T('al_schedule_changed', { n: a.count });
+    if (a.type === 'emergency') return T('al_emergency', { said: a.said });
+    if (a.type === 'medical') return T('al_medical', { said: a.said });
     return a.type;
   }
 
-  const ALERT_ICON = { missed: '✗', refill: '💊', appointment: '🩺', schedule_changed: '📝' };
+  const ALERT_ICON = { missed: '✗', refill: '💊', appointment: '🩺', schedule_changed: '📝', emergency: '🚨', medical: '⚕️' };
 
   function alertsTab() {
     const list = Alerts.list().slice().reverse();

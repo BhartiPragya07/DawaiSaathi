@@ -32,6 +32,14 @@ node server.js
 
 Then open http://localhost:3000. To use a different port: `PORT=8080 node server.js`.
 
+## Safety
+
+The app never gives medical advice. Questions about dizziness, side effects or changing a dose get "Please ask your doctor". Chest pain, breathlessness or fainting get "Call a doctor or 112 now" with a big Call 112 button. Both add a family alert straight away.
+
+## Demo controls
+
+A faint ⚙ next to the × on the elder screen opens two controls: **Trigger reminder now** (plays the dose reminder for the current or next time, whatever the clock says) and **Reset all data**.
+
 ## Dashboard PIN
 
 **1234**

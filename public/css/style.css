@@ -407,6 +407,26 @@ textarea {
 .key.small { font-size: 22px; }
 .key:focus-visible { outline: 3px solid #f59e0b; }
 
+/* ---------- Safety and demo controls ---------- */
+.elder-caption.urgent { color: var(--danger); }
+.call-112 {
+  display: flex; align-items: center; justify-content: center; width: 100%;
+  min-height: 80px; font-size: 28px; text-decoration: none;
+  background: var(--danger); color: #fff; border-radius: 20px;
+}
+.alert-item.type-emergency { border-color: var(--danger); background: var(--danger-soft); border-width: 2px; }
+.elder-top-btns { display: flex; align-items: center; gap: 2px; }
+.elder-gear {
+  width: 44px; height: 44px; border: 0; border-radius: 50%; background: none;
+  font-size: 18px; color: var(--muted); opacity: .35; cursor: pointer;
+}
+.elder-gear:hover, .elder-gear:focus-visible, .elder-gear[aria-expanded="true"] { opacity: 1; }
+.demo-panel {
+  display: flex; flex-direction: column; gap: 8px; margin: 4px 16px 0;
+  padding: 12px; border: 1px dashed var(--border); border-radius: var(--radius); background: var(--surface);
+}
+.demo-panel .btn { min-height: 48px; font-size: 16px; }
+
 /* Banners */
 .banner { padding: 12px 14px; border-radius: var(--radius); display: flex; flex-direction: column; gap: 2px; }
 .error-banner { background: var(--danger-soft); color: var(--danger); font-weight: 600; }

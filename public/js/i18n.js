@@ -282,6 +282,14 @@ const STRINGS = {
     el_offer_now_q: 'Shall I tell you which medicine to take now?',
 
     // Running low and appointments (slice 6): spoken
+    el_emergency: 'This may be serious. Call a doctor or 112 now. I have alerted your family.',
+    el_ask_doctor: 'I cannot give medical advice. Please ask your doctor. I have told your family.',
+    el_call_112: 'Call 112',
+    demo_title: 'Demo controls',
+    demo_trigger: 'Trigger reminder now',
+    demo_reset: 'Reset all data',
+    al_emergency: 'Emergency: the elder said "{said}". Told to call a doctor or 112.',
+    al_medical: 'Medical question: "{said}". Told to ask the doctor.',
     el_ate_wait: 'Good. In {when}, please take: {items}. I will remind you.',
     el_ate_ok: 'Good.',
     el_low: 'Running low: {items}. I have told your family.',
@@ -621,6 +629,14 @@ const STRINGS = {
     el_offer_now_q: 'क्या मैं बताऊँ कि अभी कौन सी दवा लेनी है?',
 
     // दवा खत्म होना और अपॉइंटमेंट (slice 6): बोलने के लिए
+    el_emergency: 'यह गंभीर हो सकता है। अभी डॉक्टर को या 112 पर कॉल कीजिए। मैंने आपके परिवार को बता दिया है।',
+    el_ask_doctor: 'मैं दवा के बारे में सलाह नहीं दे सकता। कृपया अपने डॉक्टर से पूछिए। मैंने आपके परिवार को बता दिया है।',
+    el_call_112: '112 पर कॉल करें',
+    demo_title: 'डेमो कंट्रोल',
+    demo_trigger: 'अभी रिमाइंडर चलाएँ',
+    demo_reset: 'सारा डेटा मिटाएँ',
+    al_emergency: 'आपातकाल: बुज़ुर्ग ने कहा "{said}"। डॉक्टर या 112 को कॉल करने को कहा गया।',
+    al_medical: 'दवा से जुड़ा सवाल: "{said}"। डॉक्टर से पूछने को कहा गया।',
     el_ate_wait: 'अच्छा। {when} बाद लीजिए: {items}। मैं याद दिला दूँगा।',
     el_ate_ok: 'अच्छा।',
     el_low: 'दवा खत्म होने वाली है: {items}। मैंने आपके परिवार को बता दिया है।',
