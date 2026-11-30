@@ -4,6 +4,8 @@ A voice-first medicine companion for older Indians. The elder uses it only by sp
 
 Built for the Scaler x Wispr "India Runs on Voice" hackathon, Round 2.
 
+**Status:** slices 1 to 7 are built (setup, prescription, confirm, elder screen, reminders, running low and appointments, family dashboard), plus safety rules and demo controls. Not built: real phone calls (keypad phones), Sarvam voice, languages other than Hindi and English, and reading a prescription from a photo.
+
 ## What it does
 
 1. **Setup** (family or doctor): languages, the elder's details, family contacts (alerts by message, call or both), dose times and heads-up reminders (30 / 15 / 5 minutes before, or a custom number of minutes or hours).
