@@ -1,0 +1,12 @@
+{
+  "name": "dawai-saathi",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Voice-first medicine companion for older Indians",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
