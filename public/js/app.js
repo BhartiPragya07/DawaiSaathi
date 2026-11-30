@@ -36,6 +36,11 @@
     Prescription.start(root, setup, (saved) => (saved ? openConfirm(setup, true) : showSaved(setup)));
   }
 
+  // The elder's home screen: straight into listening. "×" goes to the family screen.
+  function openElder(setup) {
+    Elder.start(root, setup, () => showSaved(setup));
+  }
+
   function openConfirm(setup, autoRead) {
     Confirm.start(root, setup, () => showSaved(setup), () => openPrescription(setup), { autoRead });
   }
@@ -54,6 +59,7 @@
           <h1>${T('app_title')}</h1>
           <p class="muted">${T('setup_title')}</p>
         </div>
+        <button type="button" class="btn small ghost" data-act="elder">▶ ${T('open_elder')}</button>
       </header>
       <main class="content">
         <div class="banner success" role="status">
@@ -72,6 +78,7 @@
       if (!btn) return;
       // "Edit setup" opens the Languages tab; a section's Edit link opens its own tab.
       const act = btn.dataset.act;
+      if (act === 'elder') openElder(setup);
       if (act === 'rx') openPrescription(setup);
       if (act === 'review') openConfirm(setup, true);
       if (act === 'edit' || act === 'goto') {
@@ -91,7 +98,7 @@
 
   function boot() {
     const setup = Store.get('setup');
-    if (setup && setup.elder && Array.isArray(setup.contacts)) showSaved(setup);
+    if (setup && setup.elder && Array.isArray(setup.contacts)) openElder(setup);
     else Setup.start(root, null, showSaved);
   }
 

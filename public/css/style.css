@@ -316,6 +316,51 @@ textarea {
 }
 .cf-item.uncertain { background: var(--warn-soft); border-color: var(--warn); }
 
+/* ---------- Elder screen (slice 4) ---------- */
+.screen.elder { background: var(--bg); }
+.elder-top {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 8px 8px 0 16px; font-size: 16px;
+}
+.elder-x {
+  width: 44px; height: 44px; border: 0; border-radius: 50%; background: none;
+  font-size: 28px; line-height: 1; color: var(--muted); cursor: pointer;
+}
+.elder-x:focus-visible { outline: 3px solid #f59e0b; }
+.elder-main {
+  flex: 1; display: flex; flex-direction: column; align-items: center; gap: 16px;
+  padding: 16px 16px 32px; text-align: center;
+}
+.orb {
+  --orb: #9aa4a0;
+  width: min(64vw, 240px); aspect-ratio: 1; margin-top: 8px;
+  border-radius: 50%; border: 0; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--orb); color: #fff;
+  box-shadow: 0 0 0 10px color-mix(in srgb, var(--orb) 25%, transparent);
+  transition: background .3s, box-shadow .3s;
+}
+.orb-icon { font-size: 64px; filter: grayscale(1) brightness(3); }
+.orb.listening { --orb: #1e9e4a; animation: orb-pulse 1.4s ease-in-out infinite; }
+.orb.speaking { --orb: #1f6fd1; animation: orb-pulse .9s ease-in-out infinite; }
+.orb.thinking { --orb: #7d8783; }
+.orb.idle { --orb: #ffffff; color: var(--muted); border: 4px solid var(--border); box-shadow: none; }
+.orb.idle .orb-icon { filter: none; }
+.orb:focus-visible { outline: 4px solid #f59e0b; outline-offset: 6px; }
+@keyframes orb-pulse {
+  0%, 100% { box-shadow: 0 0 0 8px color-mix(in srgb, var(--orb) 30%, transparent); }
+  50% { box-shadow: 0 0 0 22px color-mix(in srgb, var(--orb) 12%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) { .orb { animation: none !important; } }
+.orb-state { font-size: 24px; font-weight: 700; color: var(--muted); }
+.elder-caption { font-size: 30px; line-height: 1.35; font-weight: 600; margin: 0; overflow-wrap: anywhere; }
+.elder-heard { font-size: 20px; color: var(--muted); }
+.elder-hint { font-size: 18px; color: var(--muted); margin-top: auto; }
+.yesno { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; width: 100%; }
+.yesno .btn { min-height: 96px; font-size: 32px; border-radius: 20px; }
+.yesno .yes { background: #1e9e4a; color: #fff; }
+.yesno .no { background: #fff; color: var(--danger); border-color: var(--danger); }
+
 /* Banners */
 .banner { padding: 12px 14px; border-radius: var(--radius); display: flex; flex-direction: column; gap: 2px; }
 .error-banner { background: var(--danger-soft); color: var(--danger); font-weight: 600; }
