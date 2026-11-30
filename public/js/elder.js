@@ -21,6 +21,10 @@ const Elder = (() => {
   let active = false;
   let loopToken = 0;
   let question = null; // a yes/no question waiting for an answer
+  let busy = false; // speaking right now
+  let unspoken = null; // a reply the browser blocked (needs a tap first)
+  let pendingDose = null; // a dose reminder waiting for a reply
+  let remindTimer = null;
 
   const Tv = (k, v) => t(voiceLang, k, v); // spoken
   const Tc = (k, v) => t(capLang, k, v); // captions on screen
@@ -136,7 +140,9 @@ const Elder = (() => {
   }
 
   function setCaption(text) {
-    $('#el-caption').textContent = text;
+    const c = $('#el-caption');
+    c.textContent = text;
+    delete c.dataset.kind;
   }
 
   function setHeard(text) {
@@ -159,9 +165,15 @@ const Elder = (() => {
   async function respond(build) {
     setCaption(build(Tc));
     setState('speaking');
+    busy = true;
     const r = await Voice.speak(build(Tv), voiceLang);
+    busy = false;
     if (!Voice.supported()) showNote(Tc('no_speech_support'));
-    else if (!r.ok) showNote(Tc('el_tap_for_voice'));
+    else if (!r.ok && r.error === 'not-allowed') {
+      // The browser blocks speech until the page is tapped once. Say it on the next tap.
+      unspoken = build;
+      showNote(Tc('el_tap_for_voice'));
+    }
   }
 
   function ask(q, build) {
@@ -241,9 +253,110 @@ const Elder = (() => {
     return respond((T) => T('el_none_now'));
   }
 
+  // ---------- reminders (slice 5): the app speaks first ----------
+  const remState = () => Store.get('reminderLog') || {};
+
+  function saveRem(key, patch) {
+    const s = remState();
+    s[key] = { ...(s[key] || {}), ...patch };
+    Store.set('reminderLog', s);
+  }
+
+  const inMinutes = (n) => new Date(Clock.now().getTime() + n * 60000).toISOString();
+
+  function fmtDur(mins, T) {
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    const parts = [];
+    if (h) parts.push(h === 1 ? T('dur_hour') : T('dur_hours', { n: h }));
+    if (m) parts.push(m === 1 ? T('dur_minute') : T('dur_minutes', { n: m }));
+    return parts.join(T('and_word'));
+  }
+
+  const itemsOf = (meds, T) => meds.map((m) => itemLine(m, T)).join('; ');
+  const namesOf = (meds, T) => joinList(meds.map((m) => m.name), T);
+
+  function checkReminders() {
+    if (!active || busy) return;
+    const s = schedule();
+    if (!s) return;
+    const now = Clock.now();
+    const ev = Reminders.due(now, setup, activeMeds(s, now), dayKey(now), isTaken, remState());
+    if (!ev) return;
+    if (ev.type === 'pre') firePre(ev);
+    else fireDose(ev);
+  }
+
+  // Heads-up before the dose.
+  async function firePre(ev) {
+    const st = remState();
+    const firedAt = Clock.now().toISOString();
+    [ev.key, ...ev.alsoKeys].forEach((k) => { st[k] = { firedAt }; });
+    Store.set('reminderLog', st);
+    stopAll();
+    clearQuestion();
+    const after = ev.meds.some((m) => m.food === 'after');
+    const before = ev.meds.some((m) => m.food === 'before');
+    await respond((T) => [
+      T('rm_pre', { when: fmtDur(ev.minutesLeft, T), slot: T('slot_' + ev.slot), names: namesOf(ev.meds, T) }),
+      after ? T('rm_pre_eat', { meal: T('meal_' + ev.slot) }) : (before ? T('rm_pre_before') : ''),
+    ].join(' ').trim());
+    startListening();
+  }
+
+  // At dose time. After-meal doses start with "Have you had lunch?".
+  async function fireDose(ev) {
+    saveRem(ev.key, { firedAt: Clock.now().toISOString(), nextAt: null });
+    stopAll();
+    const afterMeal = ev.meds.some((m) => m.food === 'after');
+    pendingDose = { ...ev, afterMeal, repeated: false };
+    const ids = ev.meds.map((m) => m.id);
+    if (afterMeal) {
+      await ask({ type: 'meal', slot: ev.slot, day: ev.day, ids, key: ev.key },
+        (T) => T('rm_dose_meal', { slot: T('slot_' + ev.slot), meal: T('meal_' + ev.slot) }));
+    } else {
+      clearQuestion();
+      await respond((T) => T('rm_dose', { slot: T('slot_' + ev.slot), items: itemsOf(ev.meds, T) }));
+    }
+    startListening();
+  }
+
+  // Silence after a dose reminder: repeat once, shorter. Silent again: retry in
+  // 10 minutes. Two silent tries: mark Missed and alert family.
+  async function doseSilence() {
+    const pd = pendingDose;
+    const ids = pd.meds.map((m) => m.id);
+    if (!pd.repeated) {
+      pd.repeated = true;
+      if (pd.afterMeal) {
+        return ask({ type: 'meal', slot: pd.slot, day: pd.day, ids, key: pd.key },
+          (T) => T('rm_short_meal', { meal: T('meal_' + pd.slot) }));
+      }
+      return ask({ type: 'taken', slot: pd.slot, day: pd.day, ids },
+        (T) => T('rm_short_taken', { slot: T('slot_' + pd.slot), names: namesOf(pd.meds, T) }));
+    }
+    pendingDose = null;
+    clearQuestion();
+    const silentTries = ((remState()[pd.key] || {}).silentTries || 0) + 1;
+    if (silentTries >= 2) {
+      saveRem(pd.key, { silentTries, status: 'missed' });
+      Alerts.add(setup, 'missed', { slot: pd.slot, day: pd.day, names: pd.meds.map((m) => m.name) });
+      setCaption(Tc('rm_missed_caption'));
+    } else {
+      saveRem(pd.key, { silentTries, nextAt: inMinutes(10) });
+      setCaption(Tc('rm_retry_caption'));
+    }
+    return null;
+  }
+
   function answerYes() {
     const q = question;
     clearQuestion();
+    if (q && q.type === 'meal') {
+      const s = schedule();
+      const meds = s ? s.meds.filter((m) => q.ids.includes(m.id)) : [];
+      return respond((T) => T('rm_take_now', { items: itemsOf(meds, T) }));
+    }
     if (q && q.type === 'taken') {
       const s = schedule();
       const meds = s ? s.meds.filter((m) => q.ids.includes(m.id) && !isTaken(q.day, q.slot, m.id)) : [];
@@ -256,6 +369,13 @@ const Elder = (() => {
   function answerNo() {
     const q = question;
     clearQuestion();
+    if (q && q.type === 'meal') {
+      // Not eaten yet: ask again in 15 minutes.
+      saveRem(q.key, { nextAt: inMinutes(15) });
+      const s = schedule();
+      const meds = s ? s.meds.filter((m) => q.ids.includes(m.id)) : [];
+      return respond((T) => T('rm_eat_first', { items: itemsOf(meds, T) }));
+    }
     return respond((T) => T(q && q.type === 'taken' ? 'el_not_logged' : 'el_ok'));
   }
 
@@ -284,18 +404,27 @@ const Elder = (() => {
       setState('listening');
       const r = await Voice.listen(voiceLang, { timeoutMs: 7000 });
       if (!active || token !== loopToken) return;
+      if (!r.ok && r.error === 'no-speech' && pendingDose) {
+        await doseSilence();
+        if (!active || token !== loopToken) return;
+        continue;
+      }
       if (!r.ok) {
         if (r.error === 'no-speech' && ++silent < 3) continue;
         if (r.error === 'not-allowed' || r.error === 'service-not-allowed') {
-          showNote(Tc('el_mic_blocked'));
-          question = { type: 'now' };
+          showNote(`${Tc('el_mic_blocked')}${unspoken ? ' ' + Tc('el_tap_for_voice') : ''}`);
+          if (!question) {
+            question = { type: 'now' };
+            // Keep a reminder on screen; only replace the greeting.
+            if ($('#el-caption').dataset.kind === 'hello') setCaption(Tc('el_offer_now_q'));
+          }
           showYesNo(true);
-          setCaption(Tc('el_offer_now_q'));
         }
         setState('idle');
         return;
       }
       silent = 0;
+      pendingDose = null; // they answered
       setHeard(r.text);
       setState('thinking');
       await wait(300);
@@ -342,10 +471,19 @@ const Elder = (() => {
     const act = btn.dataset.act;
     if (act === 'family') {
       active = false;
+      clearInterval(remindTimer);
       stopAll();
       onFamily();
     } else if (act === 'orb') {
       showNote('');
+      if (unspoken) {
+        // First tap: now the browser lets us speak the reply it blocked.
+        const say = unspoken;
+        unspoken = null;
+        stopAll();
+        respond(say).then(startListening);
+        return;
+      }
       const orb = $('.orb');
       if (orb.classList.contains('listening')) {
         stopAll();
@@ -372,7 +510,7 @@ const Elder = (() => {
           <span class="orb-icon" aria-hidden="true">🎤</span>
         </button>
         <p class="orb-state" id="orb-state">${Tc('el_idle')}</p>
-        <p class="elder-caption" id="el-caption" aria-live="polite">${Tc('el_hello', { name })}</p>
+        <p class="elder-caption" id="el-caption" data-kind="hello" aria-live="polite">${Tc('el_hello', { name })}</p>
         <p class="elder-heard" id="el-heard" hidden></p>
         <div class="yesno" id="el-yesno" hidden>
           <button type="button" class="btn yes" data-act="yes">${Tc('el_yes')}</button>
@@ -389,7 +527,14 @@ const Elder = (() => {
     voiceLang = isReadyLang(setup.elder.voiceLang) ? setup.elder.voiceLang : 'hi';
     capLang = isReadyLang(setup.elder.screenLang) ? setup.elder.screenLang : voiceLang;
     question = null;
+    pendingDose = null;
+    unspoken = null;
+    busy = false;
     active = true;
+    // Check for due reminders now and every 15 seconds while this screen is open.
+    clearInterval(remindTimer);
+    remindTimer = setInterval(checkReminders, 15000);
+    setTimeout(checkReminders, 1200);
     container.innerHTML = '';
     el = document.createElement('div');
     el.className = 'screen elder';

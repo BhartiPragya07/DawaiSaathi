@@ -87,10 +87,10 @@ Voice.register('browser', (() => {
     if (!p.supported) return { ok: false };
     return new Promise((resolve) => {
       let settled = false;
-      const done = (ok) => {
+      const done = (ok, error) => {
         if (settled) return;
         settled = true;
-        resolve({ ok });
+        resolve({ ok, error }); // error 'not-allowed': browser needs a tap first
       };
       speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(text);
@@ -98,7 +98,7 @@ Voice.register('browser', (() => {
       if (p.voice) u.voice = p.voice;
       u.rate = 0.9; // a little slower for older listeners
       u.onend = () => done(true);
-      u.onerror = () => done(false);
+      u.onerror = (e) => done(false, e && e.error);
       speechSynthesis.speak(u);
       // Some browsers never fire onend; do not hang forever.
       setTimeout(() => done(true), 2000 + text.length * 120);

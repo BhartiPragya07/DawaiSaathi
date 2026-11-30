@@ -1,7 +1,7 @@
 // Slice 1: setup flow, done by family (or a doctor).
-// Steps: 1 languages, 2 elder details, 3 family contacts, 4 check and save.
+// Steps: 1 languages, 2 elder details, 3 family contacts, 4 reminders, 5 check and save.
 const Setup = (() => {
-  const TOTAL = 4;
+  const TOTAL = 5;
   const MAX_CONTACTS = 5;
 
   let draft;
@@ -13,7 +13,7 @@ const Setup = (() => {
   let editing; // true when changing a saved setup: tabs instead of steps
 
   // Editing has no review step; the summary is the saved screen itself.
-  const lastStep = () => (editing ? 3 : TOTAL);
+  const lastStep = () => (editing ? 4 : TOTAL);
 
   const L = (key, vars) => t(draft.screenLang, key, vars);
 
@@ -57,12 +57,38 @@ const Setup = (() => {
     return { name: '', relation: '', phone: '', alertBy: 'both', alertLang: draft ? draft.screenLang : 'en' };
   }
 
+  // Reminder settings as the form edits them.
+  function draftReminders(saved) {
+    const s = Reminders.settings({ reminders: saved });
+    return {
+      times: { ...s.times },
+      presets: s.presets.slice(),
+      customOn: !!s.custom,
+      customValue: s.custom ? String(s.custom.value) : '',
+      customUnit: s.custom ? s.custom.unit : 'min',
+    };
+  }
+
+  // ...and as they are saved.
+  function savedReminders(r) {
+    return {
+      times: { ...r.times },
+      presets: r.presets.map(Number).filter((n) => Reminders.PRESETS.includes(n)).sort((a, b) => b - a),
+      custom: r.customOn ? { value: Number(String(r.customValue).trim()), unit: r.customUnit } : null,
+    };
+  }
+
+  function fmtLead(mins, T) {
+    return mins % 60 === 0 ? T('rem_hours_short', { n: mins / 60 }) : T('rem_min_short', { n: mins });
+  }
+
   function blankDraft() {
     return {
       screenLang: 'en',
       voiceLang: 'en', // the person setting up hears new prescriptions in this
       elder: { name: '', age: '', phone: '', phoneType: 'smart', voiceLang: 'hi', screenLang: 'hi' },
       contacts: [],
+      reminders: draftReminders(null),
     };
   }
 
@@ -70,6 +96,7 @@ const Setup = (() => {
     return {
       screenLang: draft.screenLang,
       voiceLang: draft.voiceLang,
+      reminders: draft.reminders,
       elder: { name: 'Ramesh Sharma', age: '68', phone: '9000000001', phoneType: 'smart', voiceLang: 'hi', screenLang: 'hi' },
       contacts: [
         { name: 'Priya', relation: 'Daughter', phone: '9000000002', alertBy: 'both', alertLang: 'en' },
@@ -192,7 +219,50 @@ const Setup = (() => {
   }
 
   function step4() {
-    return summaryHtml(draft, draft.screenLang, true);
+    const r = draft.reminders;
+    const timeField = (slot) => field(`reminders.times.${slot}`, L('time_' + slot),
+      `<input type="time" id="f-reminders.times.${slot}" data-bind="reminders.times.${slot}" value="${esc(r.times[slot])}">`);
+    const customErr = errors['reminders.customValue'];
+    return `
+      <section class="block">
+        <h2>${L('rem_times')}</h2>
+        <p class="help">${L('rem_times_help')}</p>
+        <div class="two-col">${Reminders.TIMES.map(timeField).join('')}</div>
+      </section>
+      <section class="block">
+        <h2 id="lbl-heads">${L('rem_heads')}</h2>
+        <p class="help">${L('rem_heads_help')}</p>
+        <div class="time-toggles" role="group" aria-labelledby="lbl-heads">
+          ${Reminders.PRESETS.map((n) => `
+            <label class="toggle">
+              <input type="checkbox" data-list="reminders.presets" value="${n}" ${r.presets.includes(n) ? 'checked' : ''}>
+              <span>${L('rem_min', { n })}</span>
+            </label>`).join('')}
+          <label class="toggle">
+            <input type="checkbox" data-check="reminders.customOn" ${r.customOn ? 'checked' : ''}>
+            <span>${L('rem_custom')}</span>
+          </label>
+        </div>
+        <div id="custom-row" ${r.customOn ? '' : 'hidden'}>
+          <div class="field ${customErr ? 'has-error' : ''}">
+            <label for="f-reminders.customValue">${L('rem_custom_label')}</label>
+            <div class="dur">
+              <input id="f-reminders.customValue" data-bind="reminders.customValue" value="${esc(r.customValue)}"
+                inputmode="numeric" maxlength="3" class="short" ${customErr ? 'aria-invalid="true"' : ''}>
+              <select data-bind="reminders.customUnit" aria-label="${L('rem_custom_label')}">
+                <option value="min" ${r.customUnit === 'min' ? 'selected' : ''}>${L('unit_min')}</option>
+                <option value="hour" ${r.customUnit === 'hour' ? 'selected' : ''}>${L('unit_hour')}</option>
+              </select>
+              <span>${L('rem_before')}</span>
+            </div>
+            <p class="error" id="err-reminders.customValue" ${customErr ? '' : 'hidden'}>${customErr ? L(customErr) : ''}</p>
+          </div>
+        </div>
+      </section>`;
+  }
+
+  function step5() {
+    return summaryHtml({ ...draft, reminders: savedReminders(draft.reminders) }, draft.screenLang, true);
   }
 
   // Shared by the review step and the "setup complete" screen.
@@ -201,6 +271,8 @@ const Setup = (() => {
     const editBtn = (n) => (editable ? `<button type="button" class="link" data-act="goto" data-step="${n}">${T('edit')}</button>` : '');
     const phone = (p) => showPhone(normPhone(p) || p);
     const row = (k, v) => `<div class="row"><dt>${k}</dt><dd>${v}</dd></div>`;
+    const rs = Reminders.settings(s);
+    const leads = Reminders.leadMinutes(s);
     return `
       <section class="sum">
         <div class="sum-head"><h2>${T('step1_title')}</h2>${editBtn(1)}</div>
@@ -229,6 +301,13 @@ const Setup = (() => {
             ${row(T('alert_by'), T('alert_' + c.alertBy))}
             ${row(T('alert_lang'), esc(langLabel(c.alertLang)))}
           </dl>`).join('')}
+      </section>
+      <section class="sum">
+        <div class="sum-head"><h2>${T('step4_title')}</h2>${editBtn(4)}</div>
+        <dl>
+          ${row(T('rem_times'), Reminders.TIMES.map((sl) => `${T('time_' + sl)} ${esc(rs.times[sl])}`).join(' · '))}
+          ${row(T('rem_heads'), leads.length ? leads.slice().reverse().map((m) => fmtLead(m, T)).join(', ') : T('rem_off'))}
+        </dl>
       </section>`;
   }
 
@@ -251,6 +330,23 @@ const Setup = (() => {
         else if (!normPhone(c.phone)) err[`contacts.${i}.phone`] = 'err_phone';
       });
     }
+    if (n === 4) {
+      const r = draft.reminders;
+      let prev = -1;
+      Reminders.TIMES.forEach((slot) => {
+        const key = `reminders.times.${slot}`;
+        const m = /^(\d{2}):(\d{2})$/.exec(r.times[slot] || '');
+        if (!m) { err[key] = 'err_required'; return; }
+        const mins = Number(m[1]) * 60 + Number(m[2]);
+        if (mins <= prev) err[key] = 'err_time_order';
+        prev = Math.max(prev, mins);
+      });
+      if (r.customOn) {
+        const v = String(r.customValue).trim();
+        const max = r.customUnit === 'hour' ? 12 : 720;
+        if (!/^\d{1,3}$/.test(v) || Number(v) < 1 || Number(v) > max) err['reminders.customValue'] = 'err_custom';
+      }
+    }
     return err;
   }
 
@@ -258,7 +354,7 @@ const Setup = (() => {
   function render(focusSelector) {
     document.documentElement.lang = draft.screenLang;
     document.title = `${L('app_title')} · ${L('setup_title')}`;
-    const steps = [step1, step2, step3, step4];
+    const steps = [step1, step2, step3, step4, step5];
     const hasErrors = Object.keys(errors).length > 0;
     const progress = `
       <div class="progress">
@@ -268,7 +364,7 @@ const Setup = (() => {
         </div>
       </div>`;
     const tabs = `
-      <div class="tabs" role="tablist">${[1, 2, 3].map((n) => `
+      <div class="tabs" role="tablist">${[1, 2, 3, 4].map((n) => `
         <button type="button" role="tab" class="tab ${n === step ? 'active' : ''}" aria-selected="${n === step}"
           data-act="goto" data-step="${n}">${L('step' + n + '_title')}</button>`).join('')}
       </div>`;
@@ -320,7 +416,7 @@ const Setup = (() => {
   }
 
   function save() {
-    for (const n of [2, 3]) {
+    for (const n of [2, 3, 4]) {
       errors = validate(n);
       if (Object.keys(errors).length) {
         step = n;
@@ -343,6 +439,7 @@ const Setup = (() => {
         relation: c.relation.trim(),
         phone: normPhone(c.phone),
       })),
+      reminders: savedReminders(draft.reminders),
       savedAt: new Date().toISOString(),
     };
     if (!Store.set('setup', setup)) {
@@ -410,6 +507,21 @@ const Setup = (() => {
 
   function onInput(e) {
     const input = e.target;
+    // Tick boxes that add or remove a number in a list (heads-up minutes).
+    if (input.dataset && input.dataset.list) {
+      const set = new Set(getPath(draft, input.dataset.list));
+      if (input.checked) set.add(Number(input.value));
+      else set.delete(Number(input.value));
+      setPath(draft, input.dataset.list, [...set]);
+      return;
+    }
+    // A single on/off tick box ("Custom" heads-up).
+    if (input.dataset && input.dataset.check) {
+      setPath(draft, input.dataset.check, input.checked);
+      const row = el.querySelector('#custom-row');
+      if (row) row.hidden = !input.checked;
+      return;
+    }
     const path = input.dataset && input.dataset.bind;
     if (!path) return;
     if (input.type === 'radio' && !input.checked) return;
@@ -444,6 +556,7 @@ const Setup = (() => {
         voiceLang: existing.voiceLang || existing.screenLang,
         elder: { ...existing.elder, age: String(existing.elder.age) },
         contacts: existing.contacts,
+        reminders: draftReminders(existing.reminders),
       }));
     }
     // Never start on a language that is not ready yet.
