@@ -60,6 +60,7 @@ const Setup = (() => {
   function blankDraft() {
     return {
       screenLang: 'en',
+      voiceLang: 'en', // the person setting up hears new prescriptions in this
       elder: { name: '', age: '', phone: '', phoneType: 'smart', voiceLang: 'hi', screenLang: 'hi' },
       contacts: [],
     };
@@ -68,6 +69,7 @@ const Setup = (() => {
   function sampleDraft() {
     return {
       screenLang: draft.screenLang,
+      voiceLang: draft.voiceLang,
       elder: { name: 'Ramesh Sharma', age: '68', phone: '9000000001', phoneType: 'smart', voiceLang: 'hi', screenLang: 'hi' },
       contacts: [
         { name: 'Priya', relation: 'Daughter', phone: '9000000002', alertBy: 'both', alertLang: 'en' },
@@ -122,6 +124,13 @@ const Setup = (() => {
       : `<option disabled>${esc(langLabel(l.code))} · ${L('coming_soon')}</option>`).join('')}</select>`;
   }
 
+  // "Hear a sample" button with its caption and voice note, for one voice language.
+  function sampleBlock(path) {
+    return `<button type="button" class="btn secondary wide" data-act="sample-voice" data-path="${path}">🔊 ${L('hear_sample')}</button>
+      <p class="caption" id="cap-${path}" aria-live="polite" hidden></p>
+      <p class="note" id="note-${path}" aria-live="polite" hidden></p>`;
+  }
+
   // ---------- steps ----------
   function step1() {
     return `
@@ -131,12 +140,16 @@ const Setup = (() => {
         ${langPicker('screenLang', 'lbl-screen')}
       </section>
       <section class="block">
+        <h2 id="lbl-myvoice">${L('your_voice_lang')}</h2>
+        <p class="help">${L('your_voice_lang_help')}</p>
+        ${langPicker('voiceLang', 'lbl-myvoice')}
+        ${sampleBlock('voiceLang')}
+      </section>
+      <section class="block">
         <h2 id="lbl-voice">${L('elder_voice_lang')}</h2>
         <p class="help">${L('elder_voice_lang_help')}</p>
         ${langPicker('elder.voiceLang', 'lbl-voice')}
-        <button type="button" class="btn secondary wide" data-act="sample-voice">🔊 ${L('hear_sample')}</button>
-        <p class="caption" id="voice-caption" aria-live="polite" hidden></p>
-        <p class="note" id="voice-note" aria-live="polite" hidden></p>
+        ${sampleBlock('elder.voiceLang')}
       </section>
       <section class="block">
         <h2 id="lbl-escreen">${L('elder_screen_lang')}</h2>
@@ -193,6 +206,7 @@ const Setup = (() => {
         <div class="sum-head"><h2>${T('step1_title')}</h2>${editBtn(1)}</div>
         <dl>
           ${row(T('your_screen_lang'), esc(langLabel(s.screenLang)))}
+          ${row(T('your_voice_lang'), esc(langLabel(s.voiceLang || s.screenLang)))}
           ${row(T('elder_voice_lang'), esc(langLabel(s.elder.voiceLang)))}
           ${row(T('elder_screen_lang'), esc(langLabel(s.elder.screenLang)))}
         </dl>
@@ -316,6 +330,7 @@ const Setup = (() => {
     const setup = {
       version: 1,
       screenLang: draft.screenLang,
+      voiceLang: draft.voiceLang,
       elder: {
         ...draft.elder,
         name: draft.elder.name.trim(),
@@ -340,11 +355,11 @@ const Setup = (() => {
     onDone(setup);
   }
 
-  async function playSample() {
-    const code = draft.elder.voiceLang;
-    const text = t(code, 'voice_sample');
-    const cap = el.querySelector('#voice-caption');
-    const note = el.querySelector('#voice-note');
+  async function playSample(path) {
+    const code = getPath(draft, path);
+    const text = t(code, path === 'voiceLang' ? 'voice_sample_me' : 'voice_sample');
+    const cap = el.querySelector(`[id="cap-${path}"]`);
+    const note = el.querySelector(`[id="note-${path}"]`);
     cap.textContent = text; // captions always shown
     cap.hidden = false;
     note.hidden = true;
@@ -377,7 +392,7 @@ const Setup = (() => {
     else if (act === 'goto') { errors = {}; go(Number(btn.dataset.step)); }
     else if (act === 'save') save();
     else if (act === 'cancel') { Voice.stop(); onCancel(); }
-    else if (act === 'sample-voice') playSample();
+    else if (act === 'sample-voice') playSample(btn.dataset.path);
     else if (act === 'add-contact') {
       if (draft.contacts.length < MAX_CONTACTS) draft.contacts.push(blankContact());
       errors = {};
@@ -425,12 +440,15 @@ const Setup = (() => {
     if (existing) {
       draft = JSON.parse(JSON.stringify({
         screenLang: existing.screenLang,
+        // Older saved setups had no voice language for the person setting up.
+        voiceLang: existing.voiceLang || existing.screenLang,
         elder: { ...existing.elder, age: String(existing.elder.age) },
         contacts: existing.contacts,
       }));
     }
     // Never start on a language that is not ready yet.
     if (!isReadyLang(draft.screenLang)) draft.screenLang = 'en';
+    if (!isReadyLang(draft.voiceLang)) draft.voiceLang = draft.screenLang;
     errors = {};
     el.addEventListener('click', onClick);
     el.addEventListener('input', onInput);

@@ -25,6 +25,11 @@ const Voice = (() => {
     check: (langCode) => engine().check(langCode),
     // Resolves to { ok } when speech ends. Never rejects.
     speak: (text, langCode) => engine().speak(text, langCode),
+    canListen: () => !!engine() && !!engine().canListen && engine().canListen(),
+    // Resolves to { ok, text, alternatives } or { ok: false, error }. Never rejects.
+    listen: (langCode, opts) => (engine() && engine().listen
+      ? engine().listen(langCode, opts)
+      : Promise.resolve({ ok: false, error: 'unsupported' })),
     stop: () => engine() && engine().stop(),
   };
 })();
@@ -100,9 +105,57 @@ Voice.register('browser', (() => {
     });
   }
 
-  function stop() {
-    if (supported()) speechSynthesis.cancel();
+  // ---------- listening (browser speech recognition) ----------
+  const Recognition = typeof window !== 'undefined' && (window.SpeechRecognition || window.webkitSpeechRecognition);
+  let currentRec = null;
+
+  function canListen() {
+    return !!Recognition;
   }
 
-  return { supported, check, speak, stop };
+  // Listens for one phrase. Gives up after opts.timeoutMs of silence (default 7 s).
+  function listen(code, opts) {
+    const timeoutMs = (opts && opts.timeoutMs) || 7000;
+    return new Promise((resolve) => {
+      if (!Recognition) return resolve({ ok: false, error: 'unsupported' });
+      if (supported()) speechSynthesis.cancel();
+      const rec = new Recognition();
+      let timer = null;
+      let done = false;
+      const finish = (result) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        if (currentRec === rec) currentRec = null;
+        try { rec.abort(); } catch { /* already stopped */ }
+        resolve(result);
+      };
+      rec.lang = langInfo(code).bcp47;
+      rec.interimResults = false;
+      rec.continuous = false;
+      rec.maxAlternatives = 3;
+      rec.onresult = (e) => {
+        const alternatives = Array.from(e.results[0] || []).map((a) => a.transcript.trim()).filter(Boolean);
+        finish({ ok: true, text: alternatives[0] || '', alternatives });
+      };
+      rec.onerror = (e) => finish({ ok: false, error: e.error || 'error' });
+      rec.onend = () => finish({ ok: false, error: 'no-speech' });
+      timer = setTimeout(() => finish({ ok: false, error: 'no-speech' }), timeoutMs);
+      currentRec = rec;
+      try {
+        rec.start();
+      } catch {
+        finish({ ok: false, error: 'start-failed' });
+      }
+    });
+  }
+
+  function stop() {
+    if (supported()) speechSynthesis.cancel();
+    if (currentRec) {
+      try { currentRec.abort(); } catch { /* already stopped */ }
+    }
+  }
+
+  return { supported, check, speak, canListen, listen, stop };
 })());
