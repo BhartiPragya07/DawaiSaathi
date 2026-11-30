@@ -1,0 +1,10 @@
+services:
+  app:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      PORT: "3000"
+      # Optional. Empty by default, so no .env file is needed to start.
+      SARVAM_API_KEY: "${SARVAM_API_KEY:-}"
+    restart: unless-stopped

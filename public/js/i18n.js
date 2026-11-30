@@ -36,6 +36,7 @@ const STRINGS = {
     voice_sample: 'Namaste. I am Dawai Saathi. I will remind you when it is time for your medicine.',
     no_voice_note: 'This device has no {lang} voice. Showing captions and using a {fallback} voice.',
     no_speech_support: 'This browser cannot speak. Captions will be shown instead.',
+    sarvam_not_set: 'Sarvam key not set, using basic voice',
 
     elder_name: "Elder's name",
     name_ph: 'e.g. Ramesh Sharma',
@@ -104,6 +105,7 @@ const STRINGS = {
     voice_sample: 'नमस्ते। मैं दवाई साथी हूँ। दवाई का समय होने पर मैं आपको याद दिलाऊँगा।',
     no_voice_note: 'इस डिवाइस में {lang} आवाज़ नहीं है। कैप्शन दिखा रहे हैं और {fallback} आवाज़ का उपयोग कर रहे हैं।',
     no_speech_support: 'यह ब्राउज़र बोल नहीं सकता। इसकी जगह कैप्शन दिखाए जाएँगे।',
+    sarvam_not_set: 'Sarvam key सेट नहीं है, साधारण आवाज़ का उपयोग हो रहा है',
 
     elder_name: 'बुज़ुर्ग का नाम',
     name_ph: 'जैसे रमेश शर्मा',

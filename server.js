@@ -31,6 +31,18 @@ const server = http.createServer((req, res) => {
     res.writeHead(400);
     return res.end('Bad request');
   }
+  // Tells the app which optional features are configured. Never sends the key itself.
+  if (urlPath === '/api/config') {
+    const body = JSON.stringify({
+      sarvamKeySet: Boolean((process.env.SARVAM_API_KEY || '').trim()),
+    });
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+    });
+    return res.end(req.method === 'HEAD' ? undefined : body);
+  }
+
   if (urlPath.endsWith('/')) urlPath += 'index.html';
 
   const file = path.join(ROOT, path.normalize(urlPath));
